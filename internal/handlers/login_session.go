@@ -53,6 +53,27 @@ func (s *browserLoginStore) delete(id string) {
 	delete(s.byID, id)
 }
 
+func (s *browserLoginStore) deleteByUser(userID string) {
+	if userID == "" {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for id, sess := range s.byID {
+		if sess != nil && (sess.UserID == userID || sess.Username == userID) {
+			delete(s.byID, id)
+		}
+	}
+}
+
+// RevokeBrowserLoginsForUser drops OP browser SSO sessions for a subject.
+func (h *AuthorizeHandler) RevokeBrowserLoginsForUser(userID string) {
+	if h == nil || h.browserLogins == nil {
+		return
+	}
+	h.browserLogins.deleteByUser(userID)
+}
+
 func newBrowserLoginSessionID() (string, error) {
 	b := make([]byte, 32)
 	if _, err := rand.Read(b); err != nil {

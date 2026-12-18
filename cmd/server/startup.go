@@ -374,6 +374,9 @@ func startHTTPServer() {
 	log.Printf("📊 Metrics endpoint: %s/metrics", configuration.PublicBaseURL)
 	log.Printf("📈 Status endpoint: %s/stats", configuration.PublicBaseURL)
 	log.Printf("✅ Server is ready to accept requests")
+	if ssfService != nil {
+		ssfService.StartConfiguredReceivers(context.Background())
+	}
 
 	if err := http.ListenAndServe(fmt.Sprintf(":%d", configuration.Server.Port), nil); err != nil {
 		log.Fatalf("❌ Server failed to start: %v", err)

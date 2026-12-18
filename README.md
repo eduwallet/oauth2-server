@@ -89,6 +89,11 @@ A feature-rich OAuth2 and OpenID Connect server focused on API capabilities, sup
 - **Safe defaults**: Unknown or opaque tokens → `200` with `active: false`; missing client auth → `401`
 - **Docs & tests**: See [docs/AARC-G052.md](docs/AARC-G052.md) and `tests/test_g052_proxied_introspection.sh`
 
+### 📡 OpenID Shared Signals (SSF 1.0)
+- **Transmitter**: `/.well-known/ssf-configuration`, stream management, verification, push/poll delivery, CAEP `session-revoked` on token revocation
+- **Receiver**: subscribe to remote transmitters, validate SETs, revoke local sessions, and re-transmit `session-revoked`
+- **Docs**: See [docs/SSF.md](docs/SSF.md)
+
 ### 🛡️ Trust Anchor Management
 - **Dynamic Certificate Upload**: Upload X.509 trust anchor certificates via API
 - **Certificate Validation**: Automatic PEM format and X.509 validation
@@ -154,6 +159,8 @@ A feature-rich OAuth2 and OpenID Connect server focused on API capabilities, sup
   - `test_attestation_privileged_audience.sh`: Validates privileged client audience inclusion for attestation-enabled clients
   - `test_rfc7523_private_key_jwt.sh`: RFC 7523 `private_key_jwt` token request, signature/claims checks, and `jti` replay rejection
   - `test_g052_proxied_introspection.sh`: AARC-G052 local/remote introspection, claim preservation, 401, and `active: false` paths
+  - `test_ssf_transmitter.sh`: OpenID SSF 1.0 transmitter metadata, streams, verification, and `session-revoked`
+  - `test_ssf_receiver.sh`: OpenID SSF 1.0 receiver push rejection and transmitter subscription
   - `test_introspection_jwt_client_assertion.sh`: Validates JWT client assertion authentication for token introspection
   - `test_refresh_token_basic.sh`: Basic refresh token functionality testing
   - `test_refresh_token_exchange.sh`: Advanced refresh token exchange testing

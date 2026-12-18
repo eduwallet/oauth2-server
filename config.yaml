@@ -36,6 +36,11 @@ database:
   type: "memory" # Options: "memory", "sqlite", or "postgres"
   path: "oauth2.db" # SQLite database file path (only used when type is "sqlite") or PostgreSQL connection string (when type is "postgres")
 
+# OpenID Shared Signals Framework 1.0 (transmitter + receiver). Default on.
+ssf:
+  enabled: true
+  push_require_tls: false
+
 # RFC 9449 DPoP (opt-in). Prefer DPOP_ENABLED=true env in production/tests.
 dpop:
   enabled: false

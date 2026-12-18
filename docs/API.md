@@ -123,6 +123,10 @@ oauth2_attestation_verification_duration_seconds{method="jwt"}
 | `/.well-known/oauth-authorization-server` | GET | OAuth2 server metadata |
 | `/.well-known/openid-configuration` | GET | OIDC configuration |
 | `/.well-known/jwks.json` | GET | JSON Web Key Set |
+| `/.well-known/ssf-configuration` | GET | SSF transmitter metadata |
+| `/ssf/streams` | GET, POST, PATCH, PUT, DELETE | SSF stream configuration |
+| `/ssf/events` | POST | SSF receiver push ingest |
+| `/ssf/receiver/connect` | POST | Subscribe this AS to a remote SSF transmitter |
 | `/health` | GET | Health check |
 | `/stats` | GET | Server statistics |
 | `/status` | GET | Server status |

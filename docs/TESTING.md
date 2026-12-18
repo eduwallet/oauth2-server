@@ -481,6 +481,37 @@ make test-script SCRIPT=test_proxy_attestation_client.sh
 - ✅ Upstream provider communication succeeds
 - ✅ Token mapping functions properly
 
+### `test_ssf_transmitter.sh` - OpenID SSF 1.0 Transmitter
+
+Validates transmitter discovery, authenticated stream management, verification over poll delivery, and CAEP `session-revoked` after token revocation.
+
+```bash
+make test-script SCRIPT=test_ssf_transmitter.sh
+```
+
+**Test Flow:**
+1. **Metadata**: Checks `/.well-known/ssf-configuration` for SSF 1.0 endpoints and CAEP events
+2. **Authentication**: Rejects missing, invalid, and query-string access tokens
+3. **Stream CRUD**: Creates, reads, patches, and replaces a poll stream
+4. **Verification**: Requests verification and polls the signed SET
+5. **Session Revoked**: Password-grant token revoke emits `session-revoked`
+6. **Errors**: Broken JSON, unknown stream, and delete
+
+### `test_ssf_receiver.sh` - OpenID SSF 1.0 Receiver
+
+Validates receiver push rejection and loopback subscription to this server's transmitter.
+
+```bash
+make test-script SCRIPT=test_ssf_receiver.sh
+```
+
+**Test Flow:**
+1. **Admin auth**: Receiver management requires the API key
+2. **Invalid SET**: `POST /ssf/events` returns RFC 8935 `400` with `err` / `description`
+3. **Push subscribe**: Connects to this AS transmitter and waits for verification
+4. **Lifecycle**: Reads, updates, and deletes the subscription
+5. **Poll subscribe**: Repeats connect/verify/delete with poll delivery
+
 ### Additional Test Scripts
 
 The following test scripts provide additional validation coverage:
@@ -494,3 +525,5 @@ The following test scripts provide additional validation coverage:
 - **`test_scope_handling.sh`**: OAuth2 scope parameter validation
 - **`test_token_exchange.sh`**: RFC 8693 token exchange implementation
 - **`test_trust_anchor.sh`**: Trust anchor certificate management testing
+- **`test_ssf_transmitter.sh`**: OpenID SSF 1.0 transmitter metadata, stream management, verification poll, and `session-revoked` on `/revoke`
+- **`test_ssf_receiver.sh`**: OpenID SSF 1.0 receiver push rejection, transmitter subscription, verification, and stream lifecycle

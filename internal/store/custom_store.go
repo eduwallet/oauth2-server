@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"fmt"
+	"sync"
 	"time"
 
 	"oauth2-server/internal/store/storages"
@@ -20,15 +21,21 @@ type CustomStorage struct {
 	Clients map[string]fosite.Client              // Keep clients in memory for fast access
 	Users   map[string]storage.MemoryUserRelation // Keep users in memory for custom management
 	logger  *logrus.Logger
+
+	sessionMu        sync.Mutex
+	accessBySubject  map[string][]string
+	refreshBySubject map[string][]string
 }
 
 // NewCustomStorage creates a new CustomStorage instance
 func NewCustomStorage(underlyingStore fosite.Storage, logger *logrus.Logger) *CustomStorage {
 	return &CustomStorage{
-		Storage: underlyingStore,
-		Clients: make(map[string]fosite.Client),
-		Users:   make(map[string]storage.MemoryUserRelation),
-		logger:  logger,
+		Storage:          underlyingStore,
+		Clients:          make(map[string]fosite.Client),
+		Users:            make(map[string]storage.MemoryUserRelation),
+		logger:           logger,
+		accessBySubject:  make(map[string][]string),
+		refreshBySubject: make(map[string][]string),
 	}
 }
 
@@ -128,15 +135,70 @@ func (s *CustomStorage) DeleteUser(ctx context.Context, id string) error {
 
 // Delegate other store.Storage methods to underlying store
 func (s *CustomStorage) CreateAccessTokenSession(ctx context.Context, signature string, request fosite.Requester) error {
-	return s.Storage.(interface {
+	err := s.Storage.(interface {
 		CreateAccessTokenSession(ctx context.Context, signature string, request fosite.Requester) error
 	}).CreateAccessTokenSession(ctx, signature, request)
+	if err == nil {
+		s.indexSubjectSession(request, false)
+	}
+	return err
 }
 
 func (s *CustomStorage) CreateRefreshTokenSession(ctx context.Context, signature string, accessTokenSignature string, request fosite.Requester) error {
-	return s.Storage.(interface {
+	err := s.Storage.(interface {
 		CreateRefreshTokenSession(ctx context.Context, signature string, accessTokenSignature string, request fosite.Requester) error
 	}).CreateRefreshTokenSession(ctx, signature, accessTokenSignature, request)
+	if err == nil {
+		s.indexSubjectSession(request, true)
+	}
+	return err
+}
+
+func subjectFromRequester(request fosite.Requester) string {
+	if request == nil || request.GetSession() == nil {
+		return ""
+	}
+	return request.GetSession().GetSubject()
+}
+
+func (s *CustomStorage) indexSubjectSession(request fosite.Requester, refresh bool) {
+	subject := subjectFromRequester(request)
+	if subject == "" || request == nil {
+		return
+	}
+	s.sessionMu.Lock()
+	defer s.sessionMu.Unlock()
+	if refresh {
+		s.refreshBySubject[subject] = append(s.refreshBySubject[subject], request.GetID())
+		return
+	}
+	s.accessBySubject[subject] = append(s.accessBySubject[subject], request.GetID())
+}
+
+// RevokeSessionsForSubject revokes access and refresh tokens indexed for a user.
+func (s *CustomStorage) RevokeSessionsForSubject(ctx context.Context, subject string) error {
+	if subject == "" {
+		return nil
+	}
+	s.sessionMu.Lock()
+	accessIDs := append([]string(nil), s.accessBySubject[subject]...)
+	refreshIDs := append([]string(nil), s.refreshBySubject[subject]...)
+	delete(s.accessBySubject, subject)
+	delete(s.refreshBySubject, subject)
+	s.sessionMu.Unlock()
+
+	var first error
+	for _, id := range accessIDs {
+		if err := s.RevokeAccessToken(ctx, id); err != nil && first == nil {
+			first = err
+		}
+	}
+	for _, id := range refreshIDs {
+		if err := s.RevokeRefreshToken(ctx, id); err != nil && first == nil {
+			first = err
+		}
+	}
+	return first
 }
 
 func (s *CustomStorage) CreateAuthorizeCodeSession(ctx context.Context, code string, request fosite.Requester) error {

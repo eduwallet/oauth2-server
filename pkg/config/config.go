@@ -130,6 +130,9 @@ type Config struct {
 	// DPoP (RFC 9449) configuration — opt-in sender-constraining of tokens
 	DPoP *DPoPConfig `yaml:"dpop,omitempty"`
 
+	// SSF is OpenID Shared Signals Framework transmitter/receiver configuration.
+	SSF *SSFConfig `yaml:"ssf,omitempty"`
+
 	// RemoteIssuers are trusted remote Authorization Servers (AS2) for AARC-G052
 	// proxied token introspection. Separate from UpstreamProvider (login IdP).
 	RemoteIssuers []RemoteIssuerConfig `yaml:"remote_issuers,omitempty"`
@@ -144,6 +147,34 @@ type Config struct {
 
 	// envErrors collects non-fatal-to-parse errors from LoadFromEnv for Validate().
 	envErrors []error
+}
+
+// SSFConfig controls OpenID Shared Signals 1.0 transmitter and receiver roles.
+type SSFConfig struct {
+	Enabled        *bool               `yaml:"enabled,omitempty"`
+	PushRequireTLS bool                `yaml:"push_require_tls"`
+	Receivers      []SSFReceiverConfig `yaml:"receivers,omitempty"`
+}
+
+// SSFEnabled reports whether the transmitter/receiver should run. Default is on.
+func (c *Config) SSFEnabled() bool {
+	if c == nil || c.SSF == nil || c.SSF.Enabled == nil {
+		return true
+	}
+	return *c.SSF.Enabled
+}
+
+// SSFReceiverConfig is a remote transmitter this authorization server subscribes to.
+type SSFReceiverConfig struct {
+	Issuer          string                   `yaml:"issuer"`
+	Audience        string                   `yaml:"audience,omitempty"`
+	AccessToken     string                   `yaml:"access_token,omitempty"`
+	TokenURL        string                   `yaml:"token_url,omitempty"`
+	ClientID        string                   `yaml:"client_id,omitempty"`
+	ClientSecret    string                   `yaml:"client_secret,omitempty"`
+	Delivery        string                   `yaml:"delivery,omitempty"`
+	Subjects        []map[string]interface{} `yaml:"subjects,omitempty"`
+	EventsRequested []string                 `yaml:"events_requested,omitempty"`
 }
 
 // DPoPConfig controls RFC 9449 Demonstrating Proof of Possession support.
@@ -629,6 +660,7 @@ func (c *Config) SetDefaults() {
 		c.Attestation = &AttestationConfig{}
 	}
 	c.setDPoPDefaults()
+	c.setSSFDefaults()
 	c.setCIMDDefaults()
 	c.setUpstreamPromptPolicyDefaults()
 	c.setNamedUpstreamPromptPolicyDefaults()
@@ -673,6 +705,12 @@ func (c *Config) setDPoPDefaults() {
 	}
 	if c.DPoP.MaxClockSkewSeconds <= 0 {
 		c.DPoP.MaxClockSkewSeconds = 120
+	}
+}
+
+func (c *Config) setSSFDefaults() {
+	if c.SSF == nil {
+		c.SSF = &SSFConfig{}
 	}
 }
 
