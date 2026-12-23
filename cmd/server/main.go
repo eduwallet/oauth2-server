@@ -23,6 +23,7 @@ import (
 	"github.com/ory/fosite"
 	"github.com/ory/fosite/compose"
 	"github.com/ory/fosite/handler/oauth2"
+	"github.com/ory/fosite/handler/openid"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 
 	"oauth2-server/internal/attestation"
@@ -30,6 +31,7 @@ import (
 	"oauth2-server/internal/handlers"
 	"oauth2-server/internal/metrics"
 	"oauth2-server/internal/middleware"
+	"oauth2-server/internal/ssf"
 	"oauth2-server/internal/store"
 	"oauth2-server/internal/token"
 	"oauth2-server/pkg/config"
@@ -76,6 +78,7 @@ var (
 	userinfoHandler                   *handlers.UserInfoHandler
 	callbackHandler                   *handlers.CallbackHandler
 	trustAnchorHandler                *handlers.TrustAnchorHandler
+	ssfService                        *ssf.Service
 
 	// Secret manager for encrypted storage
 	secretManager *store.SecretManager
@@ -325,7 +328,89 @@ func initializeHandlers() {
 	// Initialize device flow handler
 	deviceCodeHandler = handlers.NewDeviceCodeHandler(oauth2Provider, dataStore, secretManager, templates, configuration, log, &deviceCodeToUpstreamMap, &UpstreamSessionMap)
 
+	initializeSSF()
+
 	log.Printf("✅ OAuth2 handlers initialized")
+}
+
+func initializeSSF() {
+	if !configuration.SSFEnabled() {
+		log.Printf("SSF transmitter/receiver disabled")
+		return
+	}
+	ssfService = ssf.NewService()
+	ssfService.FallbackIssuer = strings.TrimRight(configuration.PublicBaseURL, "/")
+	ssfService.APIKey = configuration.Security.APIKey
+	ssfService.PushRequireTLS = configuration.SSF.PushRequireTLS
+	ssfService.Log = log
+	ssfService.BaseURL = func(r *http.Request) string {
+		return configuration.GetEffectiveBaseURL(r)
+	}
+	if jwtSigner != nil {
+		ssfService.GetPrivateKey = jwtSigner.GetPrivateKey
+	}
+	ssfService.TokenActive = func(ctx context.Context, token string) bool {
+		_, requester, err := oauth2Provider.IntrospectToken(ctx, token, fosite.AccessToken, &openid.DefaultSession{})
+		return err == nil && requester != nil
+	}
+	ssfService.RevokeSubject = revokeLocalSubject
+	for _, receiver := range configuration.SSF.Receivers {
+		ssfService.ConfiguredReceivers = append(ssfService.ConfiguredReceivers, ssf.ReceiverConfig{
+			Issuer:          receiver.Issuer,
+			Audience:        receiver.Audience,
+			AccessToken:     receiver.AccessToken,
+			TokenURL:        receiver.TokenURL,
+			ClientID:        receiver.ClientID,
+			ClientSecret:    receiver.ClientSecret,
+			Delivery:        receiver.Delivery,
+			Subjects:        receiver.Subjects,
+			EventsRequested: receiver.EventsRequested,
+		})
+	}
+	revokeHandler.OnRevoked = func(subject string) {
+		ssfService.EmitCAEP(ssf.CAEPSessionRevoked, subject, "", "token revoked")
+		_ = customStorage.RevokeSessionsForSubject(context.Background(), subject)
+		authorizeHandler.RevokeBrowserLoginsForUser(subject)
+	}
+	log.Printf("✅ SSF transmitter and receiver initialized")
+}
+
+func revokeLocalSubject(ctx context.Context, subject, email string) error {
+	id := resolveLocalUserID(subject, email)
+	if id == "" {
+		return nil
+	}
+	if err := customStorage.RevokeSessionsForSubject(ctx, id); err != nil {
+		return err
+	}
+	if authorizeHandler != nil {
+		authorizeHandler.RevokeBrowserLoginsForUser(id)
+	}
+	if ssfService != nil {
+		ssfService.EmitCAEP(ssf.CAEPSessionRevoked, id, email, "upstream security event")
+	}
+	return nil
+}
+
+func resolveLocalUserID(subject, email string) string {
+	if subject != "" {
+		if _, ok := customStorage.Users[subject]; ok {
+			return subject
+		}
+		for id, user := range customStorage.Users {
+			if user.Username == subject {
+				return id
+			}
+		}
+	}
+	if email != "" {
+		for _, user := range configuration.Users {
+			if user.Email == email || user.Username == email || user.ID == email {
+				return user.ID
+			}
+		}
+	}
+	return subject
 }
 
 func loadTemplates() error {
@@ -417,6 +502,13 @@ func setupRoutes() {
 	http.Handle("/.well-known/oauth-authorization-server", corsAndProxyMiddleware(metricsCollector.Middleware(http.HandlerFunc(oauth2DiscoveryHandler.ServeHTTP))))
 	http.Handle("/.well-known/openid-configuration", corsAndProxyMiddleware(metricsCollector.Middleware(http.HandlerFunc(discoveryHandler.ServeHTTP))))
 	http.Handle("/.well-known/jwks.json", corsAndProxyMiddleware(metricsCollector.Middleware(http.HandlerFunc(jwksHandler.ServeHTTP))))
+	if ssfService != nil {
+		ssfHTTP := corsAndProxyMiddleware(metricsCollector.Middleware(ssfService))
+		http.Handle("/.well-known/ssf-configuration", ssfHTTP)
+		http.Handle("/ssf/", ssfHTTP)
+		http.Handle("/ssf/subjects:add", ssfHTTP)
+		http.Handle("/ssf/subjects:remove", ssfHTTP)
+	}
 
 	// Stats endpoint
 	http.Handle("/stats", proxyAwareMiddleware(metricsCollector.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

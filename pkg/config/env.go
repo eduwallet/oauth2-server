@@ -18,6 +18,7 @@ func (c *Config) LoadFromEnv() {
 	c.loadCIMDFromEnv()
 	c.loadSecurityFromEnv()
 	c.loadDPoPFromEnv()
+	c.loadSSFFromEnv()
 	c.loadAPIKeysFromEnv()
 	c.loadClientsFromEnv()
 	if err := c.loadInitialClientsFromEnv(); err != nil {
@@ -178,6 +179,19 @@ func (c *Config) loadDPoPFromEnv() {
 		c.DPoP.NonceRequired = GetEnvBool("DPOP_NONCE_REQUIRED", false)
 	}
 	applyPositiveEnvInt(&c.DPoP.MaxClockSkewSeconds, "DPOP_MAX_CLOCK_SKEW_SECONDS")
+}
+
+func (c *Config) loadSSFFromEnv() {
+	if c.SSF == nil {
+		c.SSF = &SSFConfig{}
+	}
+	if v := os.Getenv("SSF_ENABLED"); v != "" {
+		enabled := GetEnvBool("SSF_ENABLED", true)
+		c.SSF.Enabled = &enabled
+	}
+	if v := os.Getenv("SSF_PUSH_REQUIRE_TLS"); v != "" {
+		c.SSF.PushRequireTLS = GetEnvBool("SSF_PUSH_REQUIRE_TLS", false)
+	}
 }
 
 func (c *Config) loadAPIKeysFromEnv() {

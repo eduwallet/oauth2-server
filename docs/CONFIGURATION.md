@@ -37,7 +37,13 @@ ENABLE_AUDIT=true
 # Proxy settings
 TRUST_PROXY_HEADERS=true
 FORCE_HTTPS=false
+
+# OpenID Shared Signals
+SSF_ENABLED=true
+SSF_PUSH_REQUIRE_TLS=false
 ```
+
+See [SSF.md](SSF.md) for transmitter and receiver configuration.
 
 ## AARC-G052 remote issuers
 
